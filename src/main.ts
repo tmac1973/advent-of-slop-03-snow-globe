@@ -101,9 +101,9 @@ function makeBuilding(w: number, h: number, d: number, base: string, lit: number
 function makeWillisTower(): THREE.Group {
   const g = new THREE.Group();
   const tiers: Array<[number, number, number, string, number]> = [
-    [0.16, 0.5, 0.16, '#2a3550', 0.7],
-    [0.13, 0.22, 0.13, '#2a3550', 0.7],
-    [0.1, 0.12, 0.1, '#2a3550', 0.7],
+    [0.16, 0.42, 0.16, '#2a3550', 0.7],
+    [0.13, 0.2, 0.13, '#2a3550', 0.7],
+    [0.1, 0.1, 0.1, '#2a3550', 0.7],
   ];
   let y = 0;
   for (const [w, h, d, base, lit] of tiers) {
@@ -139,25 +139,30 @@ function makeHancockTower(): THREE.Group {
 const chicago = new THREE.Group();
 
 const willis = makeWillisTower();
-willis.position.set(0.02, 0.03, -0.08);
+willis.position.set(-0.16, 0.03, -0.12);
 chicago.add(willis);
 
 const handcock = makeHancockTower();
-handcock.position.set(-0.3, 0.03, 0.05);
+handcock.position.set(-0.32, 0.03, 0.05);
 chicago.add(handcock);
 
-// A scatter of other towers.
+// The Aon Center: a tall, pale tower (second tallest in Chicago).
+const aon = makeBuilding(0.13, 0.62, 0.13, '#c9d4e6', 0.3);
+aon.position.set(0.18, 0.03 + 0.62 / 2, -0.1);
+chicago.add(aon);
+
+// A scatter of other towers, on either side of the river.
 const others: Array<[number, number, number, number, number, string, number]> = [
-  [0.28, 0.12, 0.12, 0.42, 0.12, '#2f3a55', 0.6],
-  [0.12, 0.08, 0.1, 0.55, 0.1, '#26314a', 0.65],
-  [-0.18, 0.1, 0.11, 0.48, 0.11, '#313c58', 0.6],
-  [-0.34, -0.05, 0.1, 0.36, 0.1, '#2b3650', 0.6],
-  [0.05, 0.14, 0.13, 0.3, 0.13, '#33405e', 0.55],
-  [0.34, 0, 0.11, 0.28, 0.11, '#2a3550', 0.6],
-  [-0.2, 0, 0.12, 0.34, 0.12, '#2f3a55', 0.6],
-  [0.2, -0.08, 0.09, 0.3, 0.09, '#313c58', 0.6],
-  [-0.05, 0.12, 0.1, 0.4, 0.1, '#26314a', 0.65],
-  [-0.1, -0.06, 0.09, 0.26, 0.09, '#2b3650', 0.55],
+  [-0.3, -0.28, 0.1, 0.4, 0.1, '#2f3a55', 0.6],
+  [-0.38, -0.05, 0.1, 0.34, 0.1, '#26314a', 0.6],
+  [-0.15, 0.25, 0.1, 0.38, 0.1, '#313c58', 0.6],
+  [-0.25, 0.2, 0.1, 0.3, 0.1, '#2b3650', 0.6],
+  [-0.32, 0.1, 0.1, 0.42, 0.1, '#2f3a55', 0.6],
+  [-0.2, -0.3, 0.1, 0.28, 0.1, '#26314a', 0.6],
+  [0.18, 0.1, 0.1, 0.44, 0.1, '#2a3550', 0.6],
+  [0.3, 0.0, 0.1, 0.36, 0.1, '#313c58', 0.6],
+  [0.3, 0.25, 0.1, 0.3, 0.1, '#2b3650', 0.6],
+  [0.18, -0.35, 0.1, 0.34, 0.1, '#26314a', 0.6],
 ];
 for (const [x, z, w, h, d, base, lit] of others) {
   const b = makeBuilding(w, h, d, base, lit);
@@ -165,12 +170,12 @@ for (const [x, z, w, h, d, base, lit] of others) {
   chicago.add(b);
 }
 
-// The Chicago River: a flattened tube following an S-curve.
+// The Chicago River: a flattened S-curve running north-south through the city.
 const riverPath = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(0, 0, 0.55),
-  new THREE.Vector3(-0.16, 0, 0.1),
-  new THREE.Vector3(0.1, 0, -0.05),
-  new THREE.Vector3(-0.04, 0, -0.45),
+  new THREE.Vector3(0, 0, 0.5),
+  new THREE.Vector3(-0.06, 0, 0.15),
+  new THREE.Vector3(0.06, 0, -0.1),
+  new THREE.Vector3(0, 0, -0.5),
 ]);
 const river = new THREE.Mesh(
   new THREE.TubeGeometry(riverPath, 64, 0.07, 8),
@@ -180,13 +185,25 @@ river.scale.y = 0.18;
 river.position.y = 0.045;
 chicago.add(river);
 
-// Lake Michigan: a flat blue disc on one side.
+// Bridges across the river.
+const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 0.6, metalness: 0.2 });
+for (const [bz, bx] of [[0.35, -0.01], [-0.25, 0.03]] as Array<[number, number]>) {
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 0.06), bridgeMat);
+  bridge.position.set(bx, 0.05, bz);
+  chicago.add(bridge);
+}
+
+// Lake Michigan: a semicircular body of water on the east side (the lake is east of Chicago).
+const lakeShape = new THREE.Shape();
+lakeShape.absarc(0, 0, 0.38, 0, Math.PI, false);
+lakeShape.lineTo(0.38, 0);
 const lake = new THREE.Mesh(
-  new THREE.CircleGeometry(0.55, 32),
-  new THREE.MeshStandardMaterial({ color: 0x2f6f9e, roughness: 0.3, metalness: 0.05 }),
+  new THREE.ShapeGeometry(lakeShape),
+  new THREE.MeshStandardMaterial({ color: 0x2f6f9e, roughness: 0.3, metalness: 0.05, side: THREE.DoubleSide }),
 );
-lake.rotation.x = -Math.PI / 2;
-lake.position.set(0.62, 0.035, -0.1);
+lake.rotateX(-Math.PI / 2);
+lake.rotateY(-Math.PI / 2);
+lake.position.set(0.5, 0.04, 0);
 chicago.add(lake);
 
 chicago.position.set(0, 0, 0);
@@ -280,8 +297,6 @@ let lastY = 0;
 let moved = 0;
 let targetYaw = 0;
 let currentYaw = 0;
-let targetPitch = 0;
-let currentPitch = 0;
 let shake = 0;
 
 function doShake(): void {
@@ -309,7 +324,6 @@ window.addEventListener('pointermove', (e) => {
   lastY = e.clientY;
   moved += Math.abs(dx) + Math.abs(dy);
   targetYaw -= dx * 0.005;
-  targetPitch = Math.max(-0.4, Math.min(0.4, targetPitch - dy * 0.003));
 });
 window.addEventListener('pointerup', () => {
   if (!dragging) return;
@@ -328,14 +342,13 @@ function animate(): void {
   if (!dragging) targetYaw += dt * 0.15;
   const lerp = 1 - Math.exp(-dt * 3);
   currentYaw += (targetYaw - currentYaw) * lerp;
-  currentPitch += (targetPitch - currentPitch) * lerp;
 
-  // Shake decays; adds a little random wobble to the globe.
+  // Shake decays; adds a brief wobble to the spin (the globe never tilts).
   shake *= Math.exp(-dt * 1.5);
   if (shake < 0.001) shake = 0;
   const wobble = shake * 0.1;
   globe.rotation.y = currentYaw + (Math.random() - 0.5) * wobble;
-  globe.rotation.x = currentPitch + (Math.random() - 0.5) * wobble;
+  globe.rotation.x = 0;
 
   // Update snow.
   const decay = Math.exp(-dt * 2.5);
