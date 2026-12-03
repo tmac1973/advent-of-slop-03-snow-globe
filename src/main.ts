@@ -202,7 +202,6 @@ const lake = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: 0x2f6f9e, roughness: 0.3, metalness: 0.05, side: THREE.DoubleSide }),
 );
 lake.rotateX(-Math.PI / 2);
-lake.rotateY(-Math.PI / 2);
 lake.position.set(0.5, 0.04, 0);
 chicago.add(lake);
 
@@ -225,21 +224,27 @@ rim.position.y = 0.025;
 scene.add(rim);
 
 // ---- Falling snow (points with a soft round texture) ----
-const SNOW_COUNT = 500;
+const SNOW_COUNT = 800;
 const snowPos = new Float32Array(SNOW_COUNT * 3);
-const restX = new Float32Array(SNOW_COUNT);
-const restZ = new Float32Array(SNOW_COUNT);
-const fallSpeed = new Float32Array(SNOW_COUNT);
-const phase = new Float32Array(SNOW_COUNT);
-const amp = new Float32Array(SNOW_COUNT);
-const freq = new Float32Array(SNOW_COUNT);
-const y = new Float32Array(SNOW_COUNT);
-const impX = new Float32Array(SNOW_COUNT);
-const impZ = new Float32Array(SNOW_COUNT);
-const impY = new Float32Array(SNOW_COUNT);
-const impVX = new Float32Array(SNOW_COUNT);
-const impVZ = new Float32Array(SNOW_COUNT);
-const impVy = new Float32Array(SNOW_COUNT);
+const px = new Float32Array(SNOW_COUNT);
+const py = new Float32Array(SNOW_COUNT);
+const pz = new Float32Array(SNOW_COUNT);
+const vx = new Float32Array(SNOW_COUNT);
+const vy = new Float32Array(SNOW_COUNT);
+const vz = new Float32Array(SNOW_COUNT);
+const falling = new Uint8Array(SNOW_COUNT);
+const swayPhase = new Float32Array(SNOW_COUNT);
+const swayAmp = new Float32Array(SNOW_COUNT);
+const swayFreq = new Float32Array(SNOW_COUNT);
+
+// Snow physics: gravity pulls snow down, drag slows it so it falls gently.
+// When the globe is shaken, the snow is flung up and falls again.
+const GRAVITY = 1.5;
+const DRAG = 1.5;
+const GROUND_Y = 0.04;
+const SHAKE_VY_MIN = 1.3;
+const SHAKE_VY_MAX = 1.9;
+const SHAKE_VX = 0.8;
 
 function makeSnowTexture(): THREE.Texture {
   const c = document.createElement('canvas');
@@ -260,17 +265,19 @@ function resetParticle(i: number): void {
   const r = 0.88 * Math.cbrt(Math.random());
   const theta = Math.acos(Math.random()); // 0..PI/2 (upper hemisphere)
   const phi = Math.random() * Math.PI * 2;
-  restX[i] = r * Math.sin(theta) * Math.cos(phi);
-  restZ[i] = r * Math.sin(theta) * Math.sin(phi);
-  y[i] = r * Math.cos(theta);
-  snowPos[i * 3] = restX[i];
-  snowPos[i * 3 + 1] = y[i];
-  snowPos[i * 3 + 2] = restZ[i];
-  fallSpeed[i] = 0.25 + Math.random() * 0.35;
-  phase[i] = Math.random() * Math.PI * 2;
-  amp[i] = 0.04 + Math.random() * 0.08;
-  freq[i] = 0.6 + Math.random() * 1.2;
-  impX[i] = impZ[i] = impY[i] = impVX[i] = impVZ[i] = impVy[i] = 0;
+  px[i] = r * Math.sin(theta) * Math.cos(phi);
+  py[i] = r * Math.cos(theta);
+  pz[i] = r * Math.sin(theta) * Math.sin(phi);
+  vx[i] = 0;
+  vy[i] = 0;
+  vz[i] = 0;
+  falling[i] = 1;
+  swayPhase[i] = Math.random() * Math.PI * 2;
+  swayAmp[i] = 0.03 + Math.random() * 0.06;
+  swayFreq[i] = 0.6 + Math.random() * 1.2;
+  snowPos[i * 3] = px[i];
+  snowPos[i * 3 + 1] = py[i];
+  snowPos[i * 3 + 2] = pz[i];
 }
 for (let i = 0; i < SNOW_COUNT; i++) resetParticle(i);
 
@@ -278,7 +285,7 @@ const snowGeo = new THREE.BufferGeometry();
 const snowPosAttr = new THREE.BufferAttribute(snowPos, 3);
 snowGeo.setAttribute('position', snowPosAttr);
 const snowMat = new THREE.PointsMaterial({
-  size: 0.05,
+  size: 0.06,
   map: makeSnowTexture(),
   color: 0xffffff,
   transparent: true,
@@ -302,9 +309,10 @@ let shake = 0;
 function doShake(): void {
   shake = 1;
   for (let i = 0; i < SNOW_COUNT; i++) {
-    impVy[i] = 0.4 + Math.random() * 0.8; // flung upward
-    impVX[i] = (Math.random() - 0.5) * 0.6;
-    impVZ[i] = (Math.random() - 0.5) * 0.6;
+    falling[i] = 1;
+    vy[i] = SHAKE_VY_MIN + Math.random() * (SHAKE_VY_MAX - SHAKE_VY_MIN); // flung upward
+    vx[i] = (Math.random() - 0.5) * SHAKE_VX;
+    vz[i] = (Math.random() - 0.5) * SHAKE_VX;
   }
 }
 
@@ -350,34 +358,48 @@ function animate(): void {
   globe.rotation.y = currentYaw + (Math.random() - 0.5) * wobble;
   globe.rotation.x = 0;
 
-  // Update snow.
-  const decay = Math.exp(-dt * 2.5);
+  // Update snow: it falls and sways, then settles on the ground. Shaken snow rises and falls again.
+  const dragFactor = Math.exp(-DRAG * dt);
   for (let i = 0; i < SNOW_COUNT; i++) {
-    let vx = impVX[i]!;
-    let vz = impVZ[i]!;
-    let vy = impVy[i]!;
-    let ix = impX[i]!;
-    let iz = impZ[i]!;
-    let iy = impY[i]!;
-    let py = y[i]! - fallSpeed[i]! * dt;
-    vx *= decay;
-    vz *= decay;
-    vy *= decay;
-    ix += vx * dt;
-    iz += vz * dt;
-    iy += vy * dt;
-
-    const px = restX[i]! + Math.sin(t * freq[i]! + phase[i]!) * amp[i]! + ix;
-    const pz = restZ[i]! + Math.cos(t * freq[i]! + phase[i]!) * amp[i]! * 0.7 + iz;
-    py += iy;
-
-    if (py < 0.03) {
-      resetParticle(i);
-    } else {
-      snowPos[i * 3] = px;
-      snowPos[i * 3 + 1] = py;
-      snowPos[i * 3 + 2] = pz;
+    let ix = px[i]!;
+    let iy = py[i]!;
+    let iz = pz[i]!;
+    let ixv = vx[i]!;
+    let iyv = vy[i]!;
+    let izv = vz[i]!;
+    if (falling[i] === 1) {
+      iyv -= GRAVITY * dt;
+      ixv *= dragFactor;
+      iyv *= dragFactor;
+      izv *= dragFactor;
+      ix += ixv * dt;
+      iz += izv * dt;
+      iy += iyv * dt;
+      if (iy <= GROUND_Y) {
+        // Settled: rest on the ground with a little height variation so the bed has texture.
+        iy = GROUND_Y + Math.random() * 0.04;
+        iyv = 0;
+        falling[i] = 0;
+      }
     }
+    if (falling[i] === 1) {
+      // A gentle sway while falling.
+      const sw = swayAmp[i]!;
+      const sw1 = Math.sin(t * swayFreq[i]! + swayPhase[i]!);
+      snowPos[i * 3] = ix + sw1 * sw;
+      snowPos[i * 3 + 1] = iy;
+      snowPos[i * 3 + 2] = iz + Math.cos(t * swayFreq[i]! + swayPhase[i]!) * sw * 0.7;
+    } else {
+      snowPos[i * 3] = ix;
+      snowPos[i * 3 + 1] = iy;
+      snowPos[i * 3 + 2] = iz;
+    }
+    px[i] = ix;
+    py[i] = iy;
+    pz[i] = iz;
+    vx[i] = ixv;
+    vy[i] = iyv;
+    vz[i] = izv;
   }
   snowPosAttr.needsUpdate = true;
 
