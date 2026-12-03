@@ -1,4 +1,382 @@
-// The page starts here. This line only shows that it is published.
+import * as THREE from 'three';
+
+// The page starts here: a 3D snow globe with a miniature Chicago inside.
+// Drag to spin, click to shake and swirl the snow.
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
-app.textContent = 'Nothing here yet.';
+
+// ---- Renderer (transparent so the page's CSS backdrop shows through) ----
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(app.clientWidth, app.clientHeight);
+app.appendChild(renderer.domElement);
+
+// ---- Scene & camera ----
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, app.clientWidth / app.clientHeight, 0.1, 100);
+camera.position.set(0, 0.5, 3.1);
+camera.lookAt(0, 0.38, 0);
+
+// ---- Lights ----
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const key = new THREE.DirectionalLight(0xffffff, 1.1);
+key.position.set(2.5, 4, 3);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xbcd7ff, 0.4);
+fill.position.set(-3, 1.5, -2);
+scene.add(fill);
+const inside = new THREE.PointLight(0xfff2d8, 0.7, 6);
+inside.position.set(0, 0.9, 0);
+scene.add(inside);
+
+// ---- The spinning part of the globe (glass dome + contents) ----
+const globe = new THREE.Group();
+scene.add(globe);
+
+const DOME_R = 1.0;
+
+// Glass dome: top hemisphere of a sphere.
+const dome = new THREE.Mesh(
+  new THREE.SphereGeometry(DOME_R, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2),
+  new THREE.MeshPhysicalMaterial({
+    color: 0xcfe6ff,
+    metalness: 0,
+    roughness: 0.08,
+    transparent: true,
+    opacity: 0.13,
+    side: THREE.FrontSide,
+    depthWrite: false,
+    clearcoat: 1,
+    clearcoatRoughness: 0.1,
+  }),
+);
+dome.renderOrder = 2;
+globe.add(dome);
+
+// Snowy floor inside the dome.
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(0.9, 48),
+  new THREE.MeshStandardMaterial({ color: 0xf5f9ff, roughness: 0.9 }),
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = 0.03;
+globe.add(ground);
+
+// ---- A windowed facade texture (lit windows) ----
+function makeFacadeTexture(base: string, lit: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx === null) throw new Error('canvas 2d context unavailable');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 128, 256);
+  const cols = 5;
+  const rows = 10;
+  const cw = 128 / cols;
+  const ch = 256 / rows;
+  for (let x = 0; x < cols; x++) {
+    for (let y = 0; y < rows; y++) {
+      ctx.fillStyle = Math.random() < lit ? '#ffe9a8' : '#141a26';
+      ctx.fillRect(x * cw + 3, y * ch + 3, cw - 6, ch - 6);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
+// A boxy tower with lit windows on the sides and a snow roof on top.
+function makeBuilding(w: number, h: number, d: number, base: string, lit: number): THREE.Mesh {
+  const tex = makeFacadeTexture(base, lit);
+  tex.repeat.set(Math.max(1, Math.round(w / 0.08)), Math.max(1, Math.round(h / 0.08)));
+  const side = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.1 });
+  const roof = new THREE.MeshStandardMaterial({ color: 0xf5f9ff, roughness: 0.8 });
+  // BoxGeometry face order: [right, left, top, bottom, front, back]
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, roof, roof, side, side]);
+}
+
+function makeWillisTower(): THREE.Group {
+  const g = new THREE.Group();
+  const tiers: Array<[number, number, number, string, number]> = [
+    [0.16, 0.5, 0.16, '#2a3550', 0.7],
+    [0.13, 0.22, 0.13, '#2a3550', 0.7],
+    [0.1, 0.12, 0.1, '#2a3550', 0.7],
+  ];
+  let y = 0;
+  for (const [w, h, d, base, lit] of tiers) {
+    const b = makeBuilding(w, h, d, base, lit);
+    b.position.y = y + h / 2;
+    g.add(b);
+    y += h;
+  }
+  // The twin antenna spires that make Willis Tower unmistakable.
+  const spireMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b8, roughness: 0.5, metalness: 0.6 });
+  for (const x of [-0.03, 0.03]) {
+    const spire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.006, 0.009, 0.16, 6),
+      spireMat,
+    );
+    spire.position.set(x, y + 0.08, 0);
+    g.add(spire);
+  }
+  return g;
+}
+
+function makeHancockTower(): THREE.Group {
+  const g = new THREE.Group();
+  for (const x of [-0.055, 0.055]) {
+    const b = makeBuilding(0.1, 0.6, 0.1, '#233046', 0.65);
+    b.position.set(x, 0.3, 0);
+    g.add(b);
+  }
+  return g;
+}
+
+// ---- Miniature Chicago skyline ----
+const chicago = new THREE.Group();
+
+const willis = makeWillisTower();
+willis.position.set(0.02, 0.03, -0.08);
+chicago.add(willis);
+
+const handcock = makeHancockTower();
+handcock.position.set(-0.3, 0.03, 0.05);
+chicago.add(handcock);
+
+// A scatter of other towers.
+const others: Array<[number, number, number, number, number, string, number]> = [
+  [0.28, 0.12, 0.12, 0.42, 0.12, '#2f3a55', 0.6],
+  [0.12, 0.08, 0.1, 0.55, 0.1, '#26314a', 0.65],
+  [-0.18, 0.1, 0.11, 0.48, 0.11, '#313c58', 0.6],
+  [-0.34, -0.05, 0.1, 0.36, 0.1, '#2b3650', 0.6],
+  [0.05, 0.14, 0.13, 0.3, 0.13, '#33405e', 0.55],
+  [0.34, 0, 0.11, 0.28, 0.11, '#2a3550', 0.6],
+  [-0.2, 0, 0.12, 0.34, 0.12, '#2f3a55', 0.6],
+  [0.2, -0.08, 0.09, 0.3, 0.09, '#313c58', 0.6],
+  [-0.05, 0.12, 0.1, 0.4, 0.1, '#26314a', 0.65],
+  [-0.1, -0.06, 0.09, 0.26, 0.09, '#2b3650', 0.55],
+];
+for (const [x, z, w, h, d, base, lit] of others) {
+  const b = makeBuilding(w, h, d, base, lit);
+  b.position.set(x, 0.03 + h / 2, z);
+  chicago.add(b);
+}
+
+// The Chicago River: a flattened tube following an S-curve.
+const riverPath = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0, 0, 0.55),
+  new THREE.Vector3(-0.16, 0, 0.1),
+  new THREE.Vector3(0.1, 0, -0.05),
+  new THREE.Vector3(-0.04, 0, -0.45),
+]);
+const river = new THREE.Mesh(
+  new THREE.TubeGeometry(riverPath, 64, 0.07, 8),
+  new THREE.MeshStandardMaterial({ color: 0x3a6ea5, roughness: 0.3, metalness: 0.1 }),
+);
+river.scale.y = 0.18;
+river.position.y = 0.045;
+chicago.add(river);
+
+// Lake Michigan: a flat blue disc on one side.
+const lake = new THREE.Mesh(
+  new THREE.CircleGeometry(0.55, 32),
+  new THREE.MeshStandardMaterial({ color: 0x2f6f9e, roughness: 0.3, metalness: 0.05 }),
+);
+lake.rotation.x = -Math.PI / 2;
+lake.position.set(0.62, 0.035, -0.1);
+chicago.add(lake);
+
+chicago.position.set(0, 0, 0);
+globe.add(chicago);
+
+// ---- The fixed base (the stand does not spin) ----
+const base = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.9, 1.05, 0.28, 48),
+  new THREE.MeshStandardMaterial({ color: 0x7a4a2b, roughness: 0.7, metalness: 0.05 }),
+);
+base.position.y = -0.14;
+scene.add(base);
+
+const rim = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.98, 0.98, 0.05, 48),
+  new THREE.MeshStandardMaterial({ color: 0x5a3620, roughness: 0.7 }),
+);
+rim.position.y = 0.025;
+scene.add(rim);
+
+// ---- Falling snow (points with a soft round texture) ----
+const SNOW_COUNT = 500;
+const snowPos = new Float32Array(SNOW_COUNT * 3);
+const restX = new Float32Array(SNOW_COUNT);
+const restZ = new Float32Array(SNOW_COUNT);
+const fallSpeed = new Float32Array(SNOW_COUNT);
+const phase = new Float32Array(SNOW_COUNT);
+const amp = new Float32Array(SNOW_COUNT);
+const freq = new Float32Array(SNOW_COUNT);
+const y = new Float32Array(SNOW_COUNT);
+const impX = new Float32Array(SNOW_COUNT);
+const impZ = new Float32Array(SNOW_COUNT);
+const impY = new Float32Array(SNOW_COUNT);
+const impVX = new Float32Array(SNOW_COUNT);
+const impVZ = new Float32Array(SNOW_COUNT);
+const impVy = new Float32Array(SNOW_COUNT);
+
+function makeSnowTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx === null) throw new Error('canvas 2d context unavailable');
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.8)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+function resetParticle(i: number): void {
+  // A random point inside the upper dome (radius 0.88).
+  const r = 0.88 * Math.cbrt(Math.random());
+  const theta = Math.acos(Math.random()); // 0..PI/2 (upper hemisphere)
+  const phi = Math.random() * Math.PI * 2;
+  restX[i] = r * Math.sin(theta) * Math.cos(phi);
+  restZ[i] = r * Math.sin(theta) * Math.sin(phi);
+  y[i] = r * Math.cos(theta);
+  snowPos[i * 3] = restX[i];
+  snowPos[i * 3 + 1] = y[i];
+  snowPos[i * 3 + 2] = restZ[i];
+  fallSpeed[i] = 0.25 + Math.random() * 0.35;
+  phase[i] = Math.random() * Math.PI * 2;
+  amp[i] = 0.04 + Math.random() * 0.08;
+  freq[i] = 0.6 + Math.random() * 1.2;
+  impX[i] = impZ[i] = impY[i] = impVX[i] = impVZ[i] = impVy[i] = 0;
+}
+for (let i = 0; i < SNOW_COUNT; i++) resetParticle(i);
+
+const snowGeo = new THREE.BufferGeometry();
+const snowPosAttr = new THREE.BufferAttribute(snowPos, 3);
+snowGeo.setAttribute('position', snowPosAttr);
+const snowMat = new THREE.PointsMaterial({
+  size: 0.05,
+  map: makeSnowTexture(),
+  color: 0xffffff,
+  transparent: true,
+  opacity: 0.9,
+  depthWrite: false,
+  sizeAttenuation: true,
+});
+const snow = new THREE.Points(snowGeo, snowMat);
+snow.renderOrder = 1;
+globe.add(snow);
+
+// ---- Interaction: drag to spin, click to shake ----
+let dragging = false;
+let lastX = 0;
+let lastY = 0;
+let moved = 0;
+let targetYaw = 0;
+let currentYaw = 0;
+let targetPitch = 0;
+let currentPitch = 0;
+let shake = 0;
+
+function doShake(): void {
+  shake = 1;
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    impVy[i] = 0.4 + Math.random() * 0.8; // flung upward
+    impVX[i] = (Math.random() - 0.5) * 0.6;
+    impVZ[i] = (Math.random() - 0.5) * 0.6;
+  }
+}
+
+const el = renderer.domElement;
+el.style.touchAction = 'none';
+el.addEventListener('pointerdown', (e) => {
+  dragging = true;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  moved = 0;
+});
+window.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  targetYaw -= dx * 0.005;
+  targetPitch = Math.max(-0.4, Math.min(0.4, targetPitch - dy * 0.003));
+});
+window.addEventListener('pointerup', () => {
+  if (!dragging) return;
+  dragging = false;
+  if (moved < 6) doShake();
+});
+
+// ---- Main loop ----
+const clock = new THREE.Clock();
+function animate(): void {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // Slow auto-rotate while idle.
+  if (!dragging) targetYaw += dt * 0.15;
+  const lerp = 1 - Math.exp(-dt * 3);
+  currentYaw += (targetYaw - currentYaw) * lerp;
+  currentPitch += (targetPitch - currentPitch) * lerp;
+
+  // Shake decays; adds a little random wobble to the globe.
+  shake *= Math.exp(-dt * 1.5);
+  if (shake < 0.001) shake = 0;
+  const wobble = shake * 0.1;
+  globe.rotation.y = currentYaw + (Math.random() - 0.5) * wobble;
+  globe.rotation.x = currentPitch + (Math.random() - 0.5) * wobble;
+
+  // Update snow.
+  const decay = Math.exp(-dt * 2.5);
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    let vx = impVX[i]!;
+    let vz = impVZ[i]!;
+    let vy = impVy[i]!;
+    let ix = impX[i]!;
+    let iz = impZ[i]!;
+    let iy = impY[i]!;
+    let py = y[i]! - fallSpeed[i]! * dt;
+    vx *= decay;
+    vz *= decay;
+    vy *= decay;
+    ix += vx * dt;
+    iz += vz * dt;
+    iy += vy * dt;
+
+    const px = restX[i]! + Math.sin(t * freq[i]! + phase[i]!) * amp[i]! + ix;
+    const pz = restZ[i]! + Math.cos(t * freq[i]! + phase[i]!) * amp[i]! * 0.7 + iz;
+    py += iy;
+
+    if (py < 0.03) {
+      resetParticle(i);
+    } else {
+      snowPos[i * 3] = px;
+      snowPos[i * 3 + 1] = py;
+      snowPos[i * 3 + 2] = pz;
+    }
+  }
+  snowPosAttr.needsUpdate = true;
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// ---- Resize ----
+window.addEventListener('resize', () => {
+  const w = app.clientWidth;
+  const h = app.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
