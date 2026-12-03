@@ -163,9 +163,9 @@ function makeGroundTexture(): THREE.CanvasTexture {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Streets: a grid of light lines, a bit denser toward the city (upper left).
-  ctx.strokeStyle = 'rgba(150,175,205,0.45)';
-  ctx.lineWidth = 2;
+  // Streets: a soft grid of lines, a bit denser toward the city (upper left).
+  ctx.strokeStyle = 'rgba(155,178,205,0.28)';
+  ctx.lineWidth = 1.5;
   for (let i = 0; i <= 512; i += 32) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -177,8 +177,8 @@ function makeGroundTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
   // Main avenues.
-  ctx.strokeStyle = 'rgba(120,150,185,0.5)';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(128,155,190,0.32)';
+  ctx.lineWidth = 4;
   for (let i = 0; i <= 512; i += 128) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -206,6 +206,10 @@ globe.add(ground);
 // ---------- Water: one shader for the lake and the river ----------
 const SHORE_X = 0.16; // the shoreline: Lake Michigan lies east of this
 const LIGHT_DIR = new THREE.Vector3(2.6, 4.2, 3.2).normalize();
+
+// The floor of the globe sits at y = 0.03 and the water is a little deeper, so
+// the ground never pokes up through the troughs of the waves.
+const WATER_Y = 0.055;
 
 const waterVertexShader = `
   uniform float uTime;
@@ -301,12 +305,12 @@ function makeWaterMaterial(isLake: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uAmp: { value: isLake ? 0.024 : 0.014 },
+      uAmp: { value: isLake ? 0.014 : 0.009 },
       uIsLake: { value: isLake ? 1 : 0 },
       uShoreX: { value: SHORE_X },
       uFloorR: { value: FLOOR_R },
-      uDeep: { value: new THREE.Color(0x123a5e) },
-      uShallow: { value: new THREE.Color(0x3f88b8) },
+      uDeep: { value: new THREE.Color(0x1d4f7a) },
+      uShallow: { value: new THREE.Color(0x4e97c4) },
       uLight: { value: new THREE.Color(0xffeccc) },
     },
     vertexShader: waterVertexShader,
@@ -319,21 +323,20 @@ const lakeGeo = new THREE.PlaneGeometry(FLOOR_R * 2, FLOOR_R * 2, 90, 90);
 lakeGeo.rotateX(-Math.PI / 2);
 const lakeMat = makeWaterMaterial(true);
 const lake = new THREE.Mesh(lakeGeo, lakeMat);
-lake.position.y = 0.038;
+lake.position.y = WATER_Y;
 lake.renderOrder = 1;
 globe.add(lake);
 
-// The Chicago River: a ribbon along the course of the river.
 // The Chicago River: it comes in from the west, curves past the north side of
-// Grant Park and empties into the lake.
+// Grant Park and empties into the lake just at the shoreline.
 const riverCurve = new THREE.CatmullRomCurve3([
   new THREE.Vector3(-0.62, 0, -0.62),
   new THREE.Vector3(-0.5, 0, -0.46),
   new THREE.Vector3(-0.34, 0, -0.34),
   new THREE.Vector3(-0.14, 0, -0.3),
-  new THREE.Vector3(0.06, 0, -0.33),
-  new THREE.Vector3(0.22, 0, -0.4),
-  new THREE.Vector3(0.34, 0, -0.46),
+  new THREE.Vector3(0.0, 0, -0.32),
+  new THREE.Vector3(0.12, 0, -0.36),
+  new THREE.Vector3(0.19, 0, -0.39),
 ]);
 
 function makeRiverRibbon(curve: THREE.CatmullRomCurve3, width: number): THREE.BufferGeometry {
@@ -372,7 +375,7 @@ function makeRiverRibbon(curve: THREE.CatmullRomCurve3, width: number): THREE.Bu
 
 const riverMat = makeWaterMaterial(false);
 const river = new THREE.Mesh(makeRiverRibbon(riverCurve, 0.05), riverMat);
-river.position.y = 0.04;
+river.position.y = WATER_Y + 0.002;
 river.renderOrder = 1;
 globe.add(river);
 
@@ -551,22 +554,23 @@ function makeFerrisWheel(): THREE.Group {
   return g;
 }
 const wheel = makeFerrisWheel();
-wheel.position.y = 0.072;
+// The wheel stands above the water on its pier.
+wheel.position.y = 0.125;
 ferris.add(wheel);
 for (const x of [-0.035, 0.035]) {
   const leg = new THREE.Mesh(
-    new THREE.BoxGeometry(0.006, 0.072, 0.006),
+    new THREE.BoxGeometry(0.006, 0.1, 0.006),
     new THREE.MeshStandardMaterial({ color: 0xb9c3d2, roughness: 0.5, metalness: 0.5 }),
   );
-  leg.position.set(x, 0.036, 0);
+  leg.position.set(x, 0.062, 0);
   leg.rotation.z = x > 0 ? -0.35 : 0.35;
   ferris.add(leg);
 }
 const pier = new THREE.Mesh(
-  new THREE.BoxGeometry(0.2, 0.012, 0.1),
+  new THREE.BoxGeometry(0.2, 0.014, 0.1),
   new THREE.MeshStandardMaterial({ color: 0x6b5540, roughness: 0.9 }),
 );
-pier.position.set(0, 0.034, 0);
+pier.position.set(0, 0.042, 0);
 pier.receiveShadow = true;
 ferris.add(pier);
 ferris.position.set(0.46, 0, -0.2);
@@ -755,10 +759,11 @@ for (let i = 0; i < 8; i++) {
 }
 
 // ---------- The foreground: a row of trees along the lakeside promenade ----------
-for (let i = 0; i < 11; i++) {
-  const x = -0.5 + i * 0.1;
+// They stand on the snowy shore, west of the water.
+for (let i = 0; i < 9; i++) {
+  const x = -0.62 + i * 0.075;
   const tree = makeTree(0.07 + rand() * 0.035);
-  tree.position.set(x, 0.035, 0.63 + rand() * 0.03);
+  tree.position.set(x, 0.035, 0.42 + rand() * 0.05);
   chicago.add(tree);
 }
 
@@ -783,7 +788,7 @@ baseLip.position.y = 0.004;
 scene.add(baseLip);
 
 // ---------- Snow inside the globe ----------
-const SNOW_COUNT = 900;
+const SNOW_COUNT = 2000;
 
 const snowVertexShader = `
   attribute float aSize;
@@ -836,15 +841,21 @@ const swayPhase = new Float32Array(SNOW_COUNT);
 const swayAmp = new Float32Array(SNOW_COUNT);
 const swayFreq = new Float32Array(SNOW_COUNT);
 
-const GRAVITY = 1.5;
-const DRAG = 1.5;
-const GROUND_Y = 0.05;
+// Snow physics: gravity pulls the snow down and drag slows it, so it drifts
+// gently. When the globe is shaken the snow is flung up and spirals down.
+const GRAVITY = 0.5;
+const DRAG = 0.95;
+const GROUND_Y = 0.06;
 const SHAKE_VY_MIN = 1.3;
 const SHAKE_VY_MAX = 1.9;
-const SHAKE_VX = 0.85;
+const SHAKE_VX = 0.55;
+// A tangential velocity makes the snow spiral as it falls.
+const SWIRL = 0.9;
+// The snow stays inside the dome: it never travels past this radius.
+const SNOW_R = 0.94;
 
 function resetParticle(i: number): void {
-  const r = 0.88 * Math.cbrt(rand());
+  const r = 0.9 * Math.cbrt(rand());
   const theta = Math.acos(rand());
   const phi = rand() * Math.PI * 2;
   sx[i] = r * Math.sin(theta) * Math.cos(phi);
@@ -857,8 +868,8 @@ function resetParticle(i: number): void {
   swayPhase[i] = rand() * Math.PI * 2;
   swayAmp[i] = 0.025 + rand() * 0.05;
   swayFreq[i] = 0.6 + rand() * 1.2;
-  snowSize[i] = 0.03 + rand() * 0.05;
-  snowAlpha[i] = 0.55 + rand() * 0.45;
+  snowSize[i] = 0.028 + rand() * 0.055;
+  snowAlpha[i] = 0.5 + rand() * 0.5;
   snowPos[i * 3] = sx[i];
   snowPos[i * 3 + 1] = sy[i];
   snowPos[i * 3 + 2] = sz[i];
@@ -927,8 +938,11 @@ function doShake(): void {
   for (let i = 0; i < SNOW_COUNT; i++) {
     falling[i] = 1;
     svy[i] = SHAKE_VY_MIN + rand() * (SHAKE_VY_MAX - SHAKE_VY_MIN);
-    svx[i] = (rand() - 0.5) * SHAKE_VX;
-    svz[i] = (rand() - 0.5) * SHAKE_VX;
+    // A random direction, so the snow is flung outwards and spins.
+    const a = rand() * Math.PI * 2;
+    const push = SHAKE_VX * (0.4 + rand() * 0.6);
+    svx[i] = Math.cos(a) * push;
+    svz[i] = Math.sin(a) * push;
   }
 }
 
@@ -991,9 +1005,42 @@ function animate(): void {
       ixv *= dragFactor;
       iyv *= dragFactor;
       izv *= dragFactor;
+
+      // A gentle spiral around the centre of the globe, so shaken snow swirls.
+      const rx = ix;
+      const rz = iz;
+      const rl = Math.hypot(rx, rz);
+      if (rl > 0.0001) {
+        ixv += (-rz / rl) * SWIRL * dt;
+        izv += (rx / rl) * SWIRL * dt;
+      }
+
       ix += ixv * dt;
       iz += izv * dt;
       iy += iyv * dt;
+
+      // Keep the snow inside the dome: bounce it off the glass.
+      const flat = Math.hypot(ix, iz);
+      const ceiling = Math.sqrt(Math.max(0, SNOW_R * SNOW_R - flat * flat));
+      if (iy > ceiling) {
+        // Reflect downwards and slow it down.
+        iy = ceiling;
+        iyv = -Math.abs(iyv) * 0.25;
+        ixv *= 0.6;
+        izv *= 0.6;
+      }
+      if (flat > SNOW_R) {
+        // Reflect back towards the middle.
+        const s = SNOW_R / flat;
+        ix = rx * s;
+        iz = rz * s;
+        const nx = -rz / flat;
+        const nz = rx / flat;
+        const dot = ixv * nx + izv * nz;
+        ixv -= 2 * dot * nx;
+        izv -= 2 * dot * nz;
+      }
+
       if (iy <= GROUND_Y) {
         iy = GROUND_Y + rand() * 0.035;
         iyv = 0;
