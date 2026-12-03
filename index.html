@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Snow globe — Advent of AI Slop, day 3</title>
-    <meta name="description" content="A 3D snow globe with a miniature Chicago inside. Drag to spin, click to shake. Made for Advent of AI Slop, December 2026." />
+    <meta name="description" content="A 3D snow globe with a miniature Chicago at night inside: the lake, Grant Park and a lit skyline. Drag to spin, click to shake. Made for Advent of AI Slop, December 2026." />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Snow globe — Advent of AI Slop, day 3" />
-    <meta property="og:description" content="A 3D snow globe with a miniature Chicago inside. Drag to spin, click to shake. Made for Advent of AI Slop, December 2026." />
+    <meta property="og:description" content="A 3D snow globe with a miniature Chicago at night inside: the lake, Grant Park and a lit skyline. Drag to spin, click to shake. Made for Advent of AI Slop, December 2026." />
     <meta property="og:url" content="%VITE_SITE_URL%/" />
     <meta property="og:image" content="%VITE_SITE_URL%/preview.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -20,7 +20,7 @@
         overflow: hidden;
       }
       body {
-        background: linear-gradient(180deg, #e4ecf5 0%, #c3d4e6 100%);
+        background: #050a16;
         font-family: system-ui, sans-serif;
       }
       #app {
@@ -28,6 +28,14 @@
         inset: 0;
         width: 100vw;
         height: 100vh;
+      }
+      /* A soft vignette, so the night sky fades to dark at the edges. */
+      #app::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(ellipse at 50% 45%, transparent 35%, rgba(2, 5, 12, 0.55) 100%);
       }
     </style>
     <script type="module" src="./src/badge.ts"></script>
